@@ -124,3 +124,33 @@ test('Tradytics reuses known sectors with historical provenance without altering
   const trade = data.data['2026-11-06'].dashboard.options_flow[0];
   assert.equal(trade.sector, 'TECH'); assert.equal(trade.sector_source_date, '2026-10-30');
 });
+
+test('explicit Tradytics expansion replaces rather than appends and preserves other dates', t => {
+  const r = tradyticsRecord();
+  const f = tradyticsFixture(t, [r, r]);
+  const args = ['--dates=2026-11-06', '--timestamp-zone=America/New_York'];
+  assert.equal(f.run(...args).status, 0);
+  const prior = f.data();
+  const added = tradyticsRecord({ symbol: 'QQQ' });
+  fs.appendFileSync(path.join(f.dir, 'input.csv'), '\n' + tradyticsHeader.split(',').map(k => added[k]).join(','));
+  assert.notEqual(f.run(...args).status, 0);
+  const result = f.run(...args, '--replace-dates=2026-11-06'); assert.equal(result.status, 0, result.stderr);
+  const data = f.data(); assert.deepEqual(data.dates, prior.dates); assert.deepEqual(data.data['2026-10-30'], prior.data['2026-10-30']);
+  const d = data.data['2026-11-06'].dashboard;
+  assert.equal(d.options_flow.length, 3); assert.equal(d.source.extra_identical_rows, 1); assert.equal(d.source.replaces_record_count, 2);
+  assert(d.options_flow.every(trade => trade.id > Math.max(...prior.data['2026-11-06'].dashboard.options_flow.map(t => t.id))));
+});
+
+test('replacement rejects lost repeats, changed records, unselected dates and other providers', t => {
+  const r = tradyticsRecord();
+  const f = tradyticsFixture(t, [r, r]);
+  const args = ['--dates=2026-11-06', '--timestamp-zone=America/New_York'];
+  assert.equal(f.run(...args).status, 0);
+  const prior = f.html();
+  for (const records of [[r], [r, tradyticsRecord({ premium: '3500001' })]]) {
+    fs.writeFileSync(path.join(f.dir, 'input.csv'), tradyticsHeader + '\n' + records.map(row => tradyticsHeader.split(',').map(k => row[k]).join(',')).join('\n'));
+    assert.notEqual(f.run(...args, '--replace-dates=2026-11-06').status, 0); assert.equal(f.html(), prior);
+  }
+  assert.notEqual(f.run(...args, '--replace-dates=2026-10-30').status, 0); assert.equal(f.html(), prior);
+  assert.notEqual(f.run('--dates=2026-10-30', '--timestamp-zone=America/New_York', '--replace-dates=2026-10-30').status, 0); assert.equal(f.html(), prior);
+});

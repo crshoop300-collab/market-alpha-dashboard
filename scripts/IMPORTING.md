@@ -54,7 +54,7 @@ npm run import:options -- --dates=2026-11-06 --timestamp-zone=America/New_York "
 The initial November 6 import uses the revised `(1)` export only. The date is
 taken from the filename and explicitly supplied; local times are interpreted as
 Eastern. These are import assumptions, not timezone/date metadata in the CSV.
-Existing dates cannot be overwritten. Alpha thresholds and call/put sentiment
+Existing dates cannot be overwritten by default. Alpha thresholds and call/put sentiment
 remain unchanged. SINGLE, BLOCK, SPLIT and SWEEP remain distinct labels.
 
 All source rows are retained, including exact repeats: without execution IDs we
@@ -68,3 +68,17 @@ Sector labels reuse the latest known historical ticker mapping with its source
 date recorded; unmatched tickers remain OTHER. The original historical snapshots
 are never regenerated. Side, trade condition and events are preserved as metadata;
 they do not silently change the existing Alpha criteria or sentiment calculation.
+
+To replace a partial Tradytics snapshot with a broader export, explicitly name
+that date in both `--dates` and `--replace-dates`:
+
+```powershell
+npm run import:options -- --dates=2026-12-02 --replace-dates=2026-12-02 --timestamp-zone=America/New_York "path/to/tradytics-flow-2026-12-02 (1).csv"
+```
+
+This replaces the selected snapshot rather than concatenating exports. It requires
+an existing Tradytics snapshot and checks that the new export contains every prior
+record, including the original multiplicity of identical records. Missing or
+changed prior records abort before writing. Other dates remain untouched. New IDs
+are assigned to the rebuilt snapshot and `replaces_record_count` records its prior
+size. This option does not permit replacing FlowAlgo or Xynth history.

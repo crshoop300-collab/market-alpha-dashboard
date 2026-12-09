@@ -6,17 +6,21 @@ const IMPORTED_AT = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 const args = process.argv.slice(2);
 const selectedDates = new Set((args.find((arg) => arg.startsWith('--dates='))?.slice(8) || '').split(',').filter(Boolean));
+const replacementDates = new Set((args.find((arg) => arg.startsWith('--replace-dates='))?.split('=')[1] || '').split(',').filter(Boolean));
 const timestampZone = args.find((arg) => arg.startsWith('--timestamp-zone='))?.split('=')[1];
 for (const arg of args.filter((arg) => arg.startsWith('--'))) {
-  if (!arg.startsWith('--dates=') && !arg.startsWith('--timestamp-zone=')) throw new Error(`Unknown option: ${arg}`);
+  if (!arg.startsWith('--dates=') && !arg.startsWith('--timestamp-zone=') && !arg.startsWith('--replace-dates=')) throw new Error(`Unknown option: ${arg}`);
 }
 for (const date of selectedDates) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) throw new Error(`Invalid date: ${date}`);
 }
 if (timestampZone && !['UTC', 'America/New_York'].includes(timestampZone)) throw new Error('Unsupported timestamp zone');
+for (const date of replacementDates) {
+  if (!selectedDates.has(date)) throw new Error('Every replacement date must also be explicitly selected with --dates');
+}
 const csvFiles = args.filter((arg) => !arg.startsWith('--'));
 if (!csvFiles.length) {
-  console.error('Usage: node scripts/import_option_exports.mjs [--dates=YYYY-MM-DD,...] [--timestamp-zone=UTC|America/New_York] <export.csv> [...]');
+  console.error('Usage: node scripts/import_option_exports.mjs [--dates=YYYY-MM-DD,...] [--replace-dates=YYYY-MM-DD,...] [--timestamp-zone=UTC|America/New_York] <export.csv> [...]');
   process.exit(1);
 }
 
@@ -566,6 +570,9 @@ const embeddedData = embedded.data;
 let nextId = maxTradeId(embeddedData) + 1;
 const importedDates = [];
 const pending = new Map();
+for (const date of replacementDates) {
+  if (embeddedData.data[date]?.dashboard.source?.provider !== 'Tradytics') throw new Error(`Replacement requires an existing Tradytics date: ${date}`);
+}
 const historicalSectors = new Map();
 for (const date of [...embeddedData.dates].sort().reverse()) {
   for (const trade of embeddedData.data[date].dashboard.options_flow) {
@@ -589,7 +596,8 @@ for (const file of csvFiles) {
   for (const row of rows) {
     const date = isoDate(row.Date);
     if (selectedDates.size && !selectedDates.has(date)) continue;
-    if ((xynth || tradytics) && embeddedData.data[date]) throw new Error(`${provider} import refused to overwrite existing date ${date}`);
+    if (replacementDates.has(date) && !tradytics) throw new Error('Replacement requires a Tradytics export');
+    if ((xynth || tradytics) && embeddedData.data[date] && !replacementDates.has(date)) throw new Error(`${provider} import refused to overwrite existing date ${date}`);
     const item = pending.get(date) || { rows: [], provider };
     if (item.provider !== provider) throw new Error(`Cannot mix sources for ${date}`);
     item.rows.push(row);
@@ -608,6 +616,19 @@ for (const [date, { rows, provider }] of pending) {
     rows.forEach((row) => { row.IdenticalCount = signatures.get(row.RawSignature); });
   }
   const result = buildDashboard(date, rows, nextId);
+  if (replacementDates.has(date)) {
+    // A wider export must retain every original record, including repeated fills.
+    // Deliberately exclude IDs, generated scores and inherited sector labels.
+    const key = (trade) => JSON.stringify(['capture_time', 'ticker', 'expiry', 'strike', 'call_put', 'spot', 'quantity', 'price', 'type', 'open_interest', 'premium_num', 'side', 'condition', 'events'].map((field) => trade[field]));
+    const available = new Map();
+    for (const trade of result.dashboard.options_flow) available.set(key(trade), (available.get(key(trade)) || 0) + 1);
+    const previous = embeddedData.data[date].dashboard.options_flow;
+    for (const trade of previous) {
+      const signature = key(trade), remaining = available.get(signature) || 0;
+      if (!remaining) throw new Error(`Replacement would lose or change a prior record on ${date}; no changes written`);
+      available.set(signature, remaining - 1);
+    }
+  }
   if (provider === 'Xynth') {
     const scope = rows.every((row) => row.Type === 'SWEEP') ? 'sweep export' : 'filtered flow export';
     result.dashboard.source = { provider: 'Xynth', scope, timestamp_zone: timestampZone, display_timezone: 'America/New_York' };
@@ -620,6 +641,7 @@ for (const [date, { rows, provider }] of pending) {
       extra_identical_rows: repeats, duplicate_policy: 'preserve; no execution IDs to establish whether repeats are distinct trades',
       sector_basis: 'latest available historical ticker mapping; unmatched tickers OTHER',
       missing_fields: ['daily volume', 'unusual flag'],
+      ...(replacementDates.has(date) ? { replaces_record_count: embeddedData.data[date].dashboard.options_flow.length } : {}),
     };
     result.dashboard.daily_recap.summary = `Tradytics filtered export: totals count all ${rows.length} records, including ${repeats} extra identical rows whose execution status is unverified. ` + result.dashboard.daily_recap.summary;
   }
