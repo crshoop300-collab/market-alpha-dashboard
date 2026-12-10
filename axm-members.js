@@ -13,6 +13,7 @@
 
   var FALLBACK_DESK_NOTE = "Flow is updating from the AlphaX dashboard; keep the current book tight around documented support, resistance, and buy-up-to levels across CDE, VSAT, CRWV, and IREN.";
   var FALLBACK_PORTFOLIO = [
+    { ticker: 'RKLB', structure: 'Jan 15 2027 $65 Put (BTO) - RKLB270115P00065000', entry: '$7.15', stop: 'Buy up to $8.00; overbought setup with $68 stock resistance', target: '$15.00', status: 'Open 11/12/26' },
     { ticker: 'CDE', structure: 'Nov 20 2026 $15 Call (BTO) - CDE261120C00015000', entry: '$2.47 - $3.00', stop: 'Tight downtrend channel; watch for breakout confirmation after August earnings', target: '$6.00', status: 'Open 7/17/26' },
     { ticker: 'VSAT', structure: 'Dec 18 2026 $85 Call (BTO) - VSAT261218C00085000', entry: '$18.66 - $22.50', stop: 'Resistance at $90; rising support levels - breakout candidate', target: '$45.00', status: 'Open 8/7/26' },
     { ticker: 'CRWV', structure: 'Nov 20 2026 $95 Call (BTO) - CRWV261120C00095000', entry: '$9.19', stop: 'Buy up to $10.00; stock support at $80 and trading at trendline resistance', target: '$20.00', status: 'Open 10/2/26' },
